@@ -8,7 +8,7 @@ class AppTest {
     @Test
     void testMessage() {
         assertEquals(
-            "Hello Jenkins Distributed Pipeline",
+            "Hello Jenkins Distributed Pipelines",
             App.message()
         );
     }
