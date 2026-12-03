@@ -1,0 +1,39 @@
+pipeline {
+    agent {
+        label 'agent1'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                git branch: 'main',
+                    url: 'https://github.com/cnraghavendra/jenkins-demo.git'
+            }
+        }
+
+        stage('Maven Package') {
+            steps {
+                sh 'mvn clean package'
+            }
+        }
+
+        stage('Verify JAR') {
+            steps {
+                sh 'ls -lh target/'
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                sh 'docker build -t jenkins-demo:v1 .'
+            }
+        }
+
+        stage('Verify Docker Image') {
+            steps {
+                sh 'docker images jenkins-demo'
+            }
+        }
+    }
+}
