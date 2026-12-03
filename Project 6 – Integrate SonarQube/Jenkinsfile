@@ -1,0 +1,39 @@
+pipeline {
+    agent {
+        label 'agent1'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                git branch: 'main',
+                    url: 'https://github.com/cnraghavendra6/jenkins-demo.git'
+            }
+        }
+
+        stage('Maven Test') {
+            steps {
+                sh 'mvn clean test'
+            }
+        }
+
+        stage('SonarQube Analysis') {
+            steps {
+                withCredentials([
+                    string(
+                        credentialsId: 'sonar-token',
+                        variable: 'SONAR_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                    mvn sonar:sonar \
+                      -Dsonar.host.url=http://SONAR_HOST:9000 \
+                      -Dsonar.token=$SONAR_TOKEN \
+                      -Dsonar.projectKey=jenkins-demo
+                    '''
+                }
+            }
+        }
+    }
+}
