@@ -1,61 +1,50 @@
-pipeline {
-    agent none
 
-    options {
-        timestamps()
+pipeline {
+    agent {
+        label 'agent1'
     }
 
     stages {
 
-        stage('Checkout and Test - Agent 1') {
-
-            agent {
-                label 'agent1'
-            }
-
+        stage('Checkout') {
             steps {
-                echo 'Running build on Agent 1'
-
                 git branch: 'main',
                     url: 'https://github.com/cnraghavendra/jenkins-demo.git'
-
-                sh 'hostname'
-                sh 'mvn clean test'
             }
         }
 
-        stage('Build Package - Agent 2') {
-
-            agent {
-                label 'agent2'
-            }
-
+        stage('Maven Build and Test') {
             steps {
-                echo 'Running package on Agent 2'
+                sh 'mvn clean verify'
+            }
+        }
 
-                git branch: 'main',
-                    url: 'https://github.com/cnraghavendra/jenkins-demo.git'
-
-                sh 'hostname'
-                sh 'mvn clean package'
-
-                archiveArtifacts artifacts: 'target/*.jar',
-                    fingerprint: true
+        stage('SonarQube Analysis') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    sh '''
+                        mvn sonar:sonar \
+                        -Dsonar.projectKey=jenkins-demo \
+                        -Dsonar.projectName="Jenkins Demo" \
+                        -Dsonar.host.url=$SONAR_HOST_URL \
+                        -Dsonar.token=$SONAR_AUTH_TOKEN
+                    '''
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'Jenkins pipeline completed successfully!'
+            echo 'Build and SonarQube Analysis Successful!'
         }
 
         failure {
-            echo 'Jenkins pipeline failed. Check console output.'
+            echo 'Build or SonarQube Analysis Failed!'
         }
 
         always {
-            echo 'Pipeline execution completed.'
+            echo 'Pipeline Execution Completed'
         }
     }
 }
