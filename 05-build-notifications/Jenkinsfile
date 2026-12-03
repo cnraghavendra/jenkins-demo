@@ -1,0 +1,73 @@
+
+pipeline {
+    agent any
+
+    stages {
+        stage('Checkout') {
+            steps {
+                echo 'Checking out source code'
+            }
+        }
+
+        stage('Build') {
+            steps {
+                echo 'Building application'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                echo 'Running test cases'
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Sending SUCCESS email notification'
+
+            emailext(
+                to: 'cnraghavendra6@gmail.com',
+                from: 'cnraghavendra6@gmail.com',
+                subject: "SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: """
+Hello,
+
+Jenkins pipeline completed successfully.
+
+Job: ${env.JOB_NAME}
+Build Number: ${env.BUILD_NUMBER}
+Build URL: ${env.BUILD_URL}
+
+Regards,
+Jenkins
+"""
+            )
+
+            echo 'SUCCESS email notification step completed'
+        }
+
+        failure {
+            echo 'Sending FAILURE email notification'
+
+            emailext(
+                to: 'cnraghavendra6@gmail.com',
+                from: 'cnraghavendra6@gmail.com',
+                subject: "FAILURE: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: """
+Jenkins pipeline failed.
+
+Job: ${env.JOB_NAME}
+Build Number: ${env.BUILD_NUMBER}
+Build URL: ${env.BUILD_URL}
+
+Please check the console output.
+"""
+            )
+        }
+
+        always {
+            echo 'Pipeline execution completed'
+        }
+    }
+}
