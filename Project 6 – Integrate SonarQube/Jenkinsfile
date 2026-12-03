@@ -28,7 +28,7 @@ pipeline {
                 ]) {
                     sh '''
                     mvn sonar:sonar \
-                      -Dsonar.host.url=http://SONAR_HOST:9000 \
+                      -Dsonar.host.url=http://localhost:9000 \
                       -Dsonar.token=$SONAR_TOKEN \
                       -Dsonar.projectKey=jenkins-demo
                     '''
