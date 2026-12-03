@@ -1,0 +1,45 @@
+pipeline {
+    agent any
+
+    stages {
+        stage('Checkout') {
+            steps {
+                echo 'Checking out source code'
+            }
+        }
+
+        stage('Build') {
+            steps {
+                echo 'Building application'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                echo 'Running test cases'
+            }
+        }
+    }
+
+    post {
+        success {
+            emailext(
+                to: 'cnraghavendra6@gmail.com',
+                subject: "SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: "Build completed successfully.\nJob: ${env.JOB_NAME}\nBuild: ${env.BUILD_NUMBER}"
+            )
+        }
+
+        failure {
+            emailext(
+                to: 'cnraghavendra6@gmail.com',
+                subject: "FAILURE: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: "Build failed. Please check Jenkins console output."
+            )
+        }
+
+        always {
+            echo 'Pipeline execution completed'
+        }
+    }
+}
