@@ -9,7 +9,7 @@ pipeline {
         stage('Checkout') {
             steps {
                 git branch: 'main',
-                    url: 'https://github.com/cnraghavendra/jenkins-projects.git'
+                    url: 'https://github.com/cnraghavendra/jenkins-demo.git'
             }
         }
 
