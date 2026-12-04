@@ -42,6 +42,7 @@ pipeline {
 
                 sh '''
                     docker build \
+                        -f 07-docker-build/Dockerfile \
                         -t ${IMAGE_NAME}:${IMAGE_TAG} .
                 '''
 
