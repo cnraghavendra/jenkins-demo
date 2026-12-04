@@ -1,44 +1,70 @@
-
 pipeline {
     agent {
         label 'agent1'
+    }
+
+    environment {
+        IMAGE_NAME = 'jenkins-demo'
+        IMAGE_TAG = "${BUILD_NUMBER}"
     }
 
     stages {
 
         stage('Checkout') {
             steps {
-                git branch: 'main',
-                    url: 'https://github.com/cnraghavendra/jenkins-demo.git'
+                echo 'Source code checked out from GitHub'
+                sh '''
+                    echo "Current workspace:"
+                    pwd
+                    echo "Repository files:"
+                    ls -la
+                '''
             }
         }
 
         stage('Build Maven') {
             steps {
-                dir('maven-project-1') {
-                    sh 'mvn clean package'
-                }
+                echo 'Building Maven application'
+
+                sh '''
+                    echo "Checking pom.xml"
+
+                    test -f pom.xml
+
+                    mvn clean package
+                '''
             }
         }
 
         stage('Docker Build') {
             steps {
-                dir('maven-project-1') {
-                    sh '''
+                echo 'Building Docker image'
+
+                sh '''
                     docker build \
-                      -t jenkins-demo:${BUILD_NUMBER} .
-                    '''
-                }
+                        -t ${IMAGE_NAME}:${IMAGE_TAG} .
+                '''
+
+            }
+        }
+
+        stage('Verify Docker Image') {
+            steps {
+                sh '''
+                    docker images | grep jenkins-demo
+                '''
             }
         }
 
         stage('Trivy Vulnerability Scan') {
             steps {
+                echo 'Scanning Docker image for vulnerabilities'
+
                 sh '''
-                trivy image \
-                  --severity HIGH,CRITICAL \
-                  --exit-code 1 \
-                  jenkins-demo:${BUILD_NUMBER}
+                    trivy image \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 1 \
+                        ${IMAGE_NAME}:${IMAGE_TAG}
                 '''
             }
         }
@@ -46,11 +72,15 @@ pipeline {
 
     post {
         success {
-            echo 'Security scan passed'
+            echo 'SUCCESS: Docker image passed Trivy security scanning'
         }
 
         failure {
-            echo 'Build or vulnerability scan failed'
+            echo 'FAILURE: Build or vulnerability scan failed'
+        }
+
+        always {
+            echo 'Trivy pipeline execution completed'
         }
     }
 }
