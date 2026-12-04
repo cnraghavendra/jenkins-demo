@@ -1,0 +1,56 @@
+
+pipeline {
+    agent {
+        label 'agent1'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                git branch: 'main',
+                    url: 'https://github.com/cnraghavendra/jenkins-projects.git'
+            }
+        }
+
+        stage('Build Maven') {
+            steps {
+                dir('maven-project-1') {
+                    sh 'mvn clean package'
+                }
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                dir('maven-project-1') {
+                    sh '''
+                    docker build \
+                      -t jenkins-demo:${BUILD_NUMBER} .
+                    '''
+                }
+            }
+        }
+
+        stage('Trivy Vulnerability Scan') {
+            steps {
+                sh '''
+                trivy image \
+                  --severity HIGH,CRITICAL \
+                  --exit-code 1 \
+                  jenkins-demo:${BUILD_NUMBER}
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Security scan passed'
+        }
+
+        failure {
+            echo 'Build or vulnerability scan failed'
+        }
+    }
+}
