@@ -19,7 +19,6 @@ pipeline {
         GIT_CREDENTIALS = 'github-gitops-creds'
 
         GITOPS_REPO = 'https://github.com/cnraghavendra/jenkins-projects.git'
-
         GITOPS_DIR = 'gitops-repo'
 
         TEST_CONTAINER = "jenkins-demo-test-${BUILD_NUMBER}"
@@ -30,12 +29,24 @@ pipeline {
         stage('Checkout Application') {
             steps {
                 checkout scm
+
+                sh '''
+                    echo "Checking application repository"
+                    pwd
+                    ls -la
+                '''
             }
         }
 
         stage('Maven Build') {
             steps {
-                sh 'mvn clean package -DskipTests'
+                sh '''
+                    mvn clean package -DskipTests
+
+                    test -f target/jenkins-demo-1.0.jar
+
+                    ls -lh target/jenkins-demo-1.0.jar
+                '''
             }
         }
 
@@ -54,16 +65,26 @@ pipeline {
 
         stage('Docker Build') {
             steps {
-                sh """
+                sh '''
+                    echo "Building latest application image"
+
                     docker build \
-                      -t ${DOCKER_IMAGE}:${IMAGE_TAG} .
-                """
+                      -f 10-argocd-gitops/Dockerfile \
+                      -t ${DOCKER_IMAGE}:${IMAGE_TAG} \
+                      .
+
+                    docker tag \
+                      ${DOCKER_IMAGE}:${IMAGE_TAG} \
+                      ${DOCKER_IMAGE}:latest
+
+                    docker images | grep jenkins-demo
+                '''
             }
         }
 
         stage('Application Container Test') {
             steps {
-                sh """
+                sh '''
                     docker rm -f ${TEST_CONTAINER} || true
 
                     docker run -d \
@@ -76,28 +97,30 @@ pipeline {
                     docker logs ${TEST_CONTAINER}
 
                     docker inspect ${TEST_CONTAINER} \
-                      --format='{{.State.Running}}' \
-                      | grep true
-                """
+                      --format='{{.State.Running}}' | grep true
+
+                    curl --fail --retry 5 --retry-delay 2 \
+                      http://localhost:18088/
+                '''
             }
 
             post {
                 always {
-                    sh """
+                    sh '''
                         docker rm -f ${TEST_CONTAINER} || true
-                    """
+                    '''
                 }
             }
         }
 
         stage('Trivy Security Scan') {
             steps {
-                sh """
+                sh '''
                     trivy image \
                       --severity HIGH,CRITICAL \
                       --exit-code 0 \
                       ${DOCKER_IMAGE}:${IMAGE_TAG}
-                """
+                '''
             }
         }
 
@@ -115,6 +138,8 @@ pipeline {
                         docker login -u "$DOCKER_USER" --password-stdin
 
                         docker push ${DOCKER_IMAGE}:${IMAGE_TAG}
+
+                        docker push ${DOCKER_IMAGE}:latest
 
                         docker logout
                     '''
@@ -135,14 +160,18 @@ pipeline {
         stage('Update Kubernetes Manifest') {
             steps {
                 dir("${GITOPS_DIR}") {
-                    sh """
-                        sed -i \
-                        's|image: .*|image: ${DOCKER_IMAGE}:${IMAGE_TAG}|' \
-                        10-argocd-gitops/k8s/deployment.yaml
+                    sh '''
+                        MANIFEST="10-argocd-gitops/k8s/deployment.yaml"
 
-                        grep 'image:' \
-                        10-argocd-gitops/k8s/deployment.yaml
-                    """
+                        test -f "$MANIFEST"
+
+                        sed -i \
+                          "s|image: .*|image: ${DOCKER_IMAGE}:${IMAGE_TAG}|" \
+                          "$MANIFEST"
+
+                        echo "Updated Kubernetes image:"
+                        grep 'image:' "$MANIFEST"
+                    '''
                 }
             }
         }
@@ -179,8 +208,10 @@ pipeline {
 
     post {
         success {
-            echo 'CI completed. GitOps repository updated successfully.'
-            echo 'ArgoCD will synchronize the Kubernetes deployment.'
+            echo 'CI completed successfully.'
+            echo 'Docker image pushed to Docker Hub.'
+            echo 'GitOps repository updated.'
+            echo 'ArgoCD will synchronize Kubernetes deployment.'
         }
 
         failure {
