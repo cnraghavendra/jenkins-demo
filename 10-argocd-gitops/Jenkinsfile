@@ -1,0 +1,195 @@
+
+pipeline {
+
+    agent {
+        label 'agent1'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        timeout(time: 40, unit: 'MINUTES')
+    }
+
+    environment {
+        DOCKER_IMAGE = 'ragh1988/jenkins-demo'
+        IMAGE_TAG = "build-${BUILD_NUMBER}"
+
+        DOCKER_CREDENTIALS = 'dockerhub-creds'
+        GIT_CREDENTIALS = 'github-gitops-creds'
+
+        GITOPS_REPO = 'https://github.com/cnraghavendra/jenkins-projects.git'
+
+        GITOPS_DIR = 'gitops-repo'
+
+        TEST_CONTAINER = "jenkins-demo-test-${BUILD_NUMBER}"
+    }
+
+    stages {
+
+        stage('Checkout Application') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Maven Build') {
+            steps {
+                sh 'mvn clean package -DskipTests'
+            }
+        }
+
+        stage('Unit Testing') {
+            steps {
+                sh 'mvn test'
+            }
+
+            post {
+                always {
+                    junit allowEmptyResults: true,
+                          testResults: '**/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                sh """
+                    docker build \
+                      -t ${DOCKER_IMAGE}:${IMAGE_TAG} .
+                """
+            }
+        }
+
+        stage('Application Container Test') {
+            steps {
+                sh """
+                    docker rm -f ${TEST_CONTAINER} || true
+
+                    docker run -d \
+                      --name ${TEST_CONTAINER} \
+                      -p 18088:8080 \
+                      ${DOCKER_IMAGE}:${IMAGE_TAG}
+
+                    sleep 15
+
+                    docker logs ${TEST_CONTAINER}
+
+                    docker inspect ${TEST_CONTAINER} \
+                      --format='{{.State.Running}}' \
+                      | grep true
+                """
+            }
+
+            post {
+                always {
+                    sh """
+                        docker rm -f ${TEST_CONTAINER} || true
+                    """
+                }
+            }
+        }
+
+        stage('Trivy Security Scan') {
+            steps {
+                sh """
+                    trivy image \
+                      --severity HIGH,CRITICAL \
+                      --exit-code 0 \
+                      ${DOCKER_IMAGE}:${IMAGE_TAG}
+                """
+            }
+        }
+
+        stage('Docker Hub Push') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: "${DOCKER_CREDENTIALS}",
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_PASSWORD'
+                    )
+                ]) {
+                    sh '''
+                        echo "$DOCKER_PASSWORD" | \
+                        docker login -u "$DOCKER_USER" --password-stdin
+
+                        docker push ${DOCKER_IMAGE}:${IMAGE_TAG}
+
+                        docker logout
+                    '''
+                }
+            }
+        }
+
+        stage('Checkout GitOps Repository') {
+            steps {
+                dir("${GITOPS_DIR}") {
+                    git branch: 'main',
+                        credentialsId: "${GIT_CREDENTIALS}",
+                        url: "${GITOPS_REPO}"
+                }
+            }
+        }
+
+        stage('Update Kubernetes Manifest') {
+            steps {
+                dir("${GITOPS_DIR}") {
+                    sh """
+                        sed -i \
+                        's|image: .*|image: ${DOCKER_IMAGE}:${IMAGE_TAG}|' \
+                        10-argocd-gitops/k8s/deployment.yaml
+
+                        grep 'image:' \
+                        10-argocd-gitops/k8s/deployment.yaml
+                    """
+                }
+            }
+        }
+
+        stage('Commit and Push GitOps Changes') {
+            steps {
+                dir("${GITOPS_DIR}") {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: "${GIT_CREDENTIALS}",
+                            usernameVariable: 'GIT_USER',
+                            passwordVariable: 'GIT_TOKEN'
+                        )
+                    ]) {
+                        sh '''
+                            git config user.name "Jenkins CI"
+                            git config user.email "jenkins@example.com"
+
+                            git add 10-argocd-gitops/k8s/deployment.yaml
+
+                            if git diff --cached --quiet; then
+                                echo "No manifest changes detected"
+                            else
+                                git commit -m "Deploy ${DOCKER_IMAGE}:${IMAGE_TAG}"
+
+                                git -c http.extraheader="AUTHORIZATION: basic $(printf '%s:%s' "$GIT_USER" "$GIT_TOKEN" | base64 | tr -d '\\n')" push origin main
+                            fi
+                        '''
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'CI completed. GitOps repository updated successfully.'
+            echo 'ArgoCD will synchronize the Kubernetes deployment.'
+        }
+
+        failure {
+            echo 'Pipeline failed. Please check Jenkins console output.'
+        }
+
+        always {
+            sh 'docker image prune -f || true'
+            cleanWs()
+        }
+    }
+}
