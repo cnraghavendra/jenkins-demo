@@ -1,3 +1,4 @@
+
 pipeline {
     agent {
         label 'agent1'
@@ -197,14 +198,17 @@ pipeline {
                     sh '''
                         set -e
 
-                        echo "Loading Docker image into Kind cluster"
+                        echo "Loading Docker image into Kind"
 
                         ssh -i "$SSH_KEY" \
                             -o IdentitiesOnly=yes \
                             -o BatchMode=yes \
                             -o StrictHostKeyChecking=accept-new \
                             ${MAC_SSH_USER}@${MAC_HOST} \
-                            "kind load image-archive /tmp/${IMAGE_TAR} --name ${KIND_CLUSTER}"
+                            "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; \
+                            echo PATH=\\$PATH; \
+                            command -v kind; \
+                            kind load image-archive /tmp/${IMAGE_TAR} --name ${KIND_CLUSTER}"
 
                         echo "Kind image loading SUCCESS"
                     '''
@@ -232,7 +236,9 @@ pipeline {
                             -o BatchMode=yes \
                             -o StrictHostKeyChecking=accept-new \
                             ${MAC_SSH_USER}@${MAC_HOST} \
-                            "test -f '${MAC_HELM_CHART_PATH}/Chart.yaml' && \
+                            "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; \
+                            command -v helm; \
+                            test -f '${MAC_HELM_CHART_PATH}/Chart.yaml'; \
                             helm upgrade --install ${HELM_RELEASE} '${MAC_HELM_CHART_PATH}' \
                             --namespace ${K8S_NAMESPACE} \
                             --create-namespace \
@@ -261,14 +267,16 @@ pipeline {
                     sh '''
                         set -e
 
-                        echo "Checking Kubernetes rollout"
+                        echo "Verifying Kubernetes deployment"
 
                         ssh -i "$SSH_KEY" \
                             -o IdentitiesOnly=yes \
                             -o BatchMode=yes \
                             -o StrictHostKeyChecking=accept-new \
                             ${MAC_SSH_USER}@${MAC_HOST} \
-                            "kubectl rollout status deployment/${K8S_DEPLOYMENT} \
+                            "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; \
+                            command -v kubectl; \
+                            kubectl rollout status deployment/${K8S_DEPLOYMENT} \
                             -n ${K8S_NAMESPACE} \
                             --timeout=180s && \
                             kubectl get pods -n ${K8S_NAMESPACE} && \
