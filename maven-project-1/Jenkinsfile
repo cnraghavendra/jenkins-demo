@@ -144,7 +144,7 @@ pipeline {
                         echo "Transferring image to Mac"
 
                         scp -o BatchMode=yes \
-                            --o StrictHostKeyChecking=yes \
+                            -o StrictHostKeyChecking=yes \
                             artifacts/jenkins-demo-4.tar \
                             raghavendracn@192.168.252.1:/tmp/jenkins-demo-4.tar
 
