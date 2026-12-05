@@ -90,14 +90,14 @@ pipeline {
 
                     docker run -d \
                       --name ${DOCKER_TEST_CONTAINER} \
-                      -p 18080:8080 \
+                      -p 18088:8088 \
                       ${DOCKER_IMAGE}:${IMAGE_TAG}
 
                     echo "Waiting for application"
 
                     for i in $(seq 1 15); do
 
-                        if curl -fsS http://localhost:18080; then
+                        if curl -fsS http://localhost:18088; then
                             echo ""
                             echo "Application is responding"
                             exit 0
