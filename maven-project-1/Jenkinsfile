@@ -143,10 +143,10 @@ pipeline {
 
                         echo "Transferring image to Mac"
 
-                        scp -i "$SSH_KEY" \
-                            -o StrictHostKeyChecking=no \
-                            artifacts/${IMAGE_TAR} \
-                            ${MAC_SSH_USER}@${MAC_HOST}:/tmp/${IMAGE_TAR}
+                        scp -o BatchMode=yes \
+                            --o StrictHostKeyChecking=yes \
+                            artifacts/jenkins-demo-4.tar \
+                            raghavendracn@192.168.252.1:/tmp/jenkins-demo-4.tar
 
                         echo "Image transfer completed"
                     '''
