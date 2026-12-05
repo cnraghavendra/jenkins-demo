@@ -1,3 +1,4 @@
+
 pipeline {
     agent {
         label 'agent1'
@@ -15,9 +16,9 @@ pipeline {
         DOCKER_TEST_CONTAINER = "jenkins-demo-test-${BUILD_NUMBER}"
         IMAGE_TAR = "jenkins-demo-${BUILD_NUMBER}.tar"
 
-        // Update these values to match your Mac and Kind setup
         MAC_HOST = '192.168.252.1'
         KIND_CLUSTER = 'jenkins-lab'
+
         MAC_HELM_CHART_PATH = '/Users/raghavendracn/Documents/chatgpt/jenkins-projects/09-kubernetes-helm/helm'
 
         HELM_RELEASE = 'jenkins-demo'
@@ -52,6 +53,7 @@ pipeline {
                 dir("${APP_DIR}") {
                     sh '''
                         set -e
+
                         echo "Building Maven application"
 
                         mvn clean package
@@ -114,7 +116,7 @@ pipeline {
             }
         }
 
-        // 5. TRANSFER IMAGE TAR TO MAC
+        // 5. SAVE AND TRANSFER IMAGE TO MAC
         stage('5. Transfer Image to Mac') {
             steps {
                 sh '''
@@ -128,6 +130,7 @@ pipeline {
                         ${DOCKER_IMAGE}:${IMAGE_TAG} \
                         -o artifacts/${IMAGE_TAR}
 
+                    echo "Docker image TAR created:"
                     ls -lh artifacts/${IMAGE_TAR}
                 '''
 
@@ -141,14 +144,37 @@ pipeline {
                     sh '''
                         set -e
 
-                        echo "Transferring image to Mac"
+                        echo "Testing SSH connection to Mac"
 
-                        scp -o BatchMode=yes \
-                            -o StrictHostKeyChecking=yes \
-                            artifacts/jenkins-demo-4.tar \
-                            raghavendracn@192.168.252.1:/tmp/jenkins-demo-4.tar
+                        ssh -i "$SSH_KEY" \
+                            -o IdentitiesOnly=yes \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
+                            -o ConnectTimeout=15 \
+                            ${MAC_SSH_USER}@${MAC_HOST} \
+                            "whoami && hostname"
 
-                        echo "Image transfer completed"
+                        echo "Transferring Docker image to Mac"
+
+                        scp -i "$SSH_KEY" \
+                            -B \
+                            -o IdentitiesOnly=yes \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
+                            -o ConnectTimeout=15 \
+                            "artifacts/${IMAGE_TAR}" \
+                            "${MAC_SSH_USER}@${MAC_HOST}:/tmp/${IMAGE_TAR}"
+
+                        echo "Verifying transferred image"
+
+                        ssh -i "$SSH_KEY" \
+                            -o IdentitiesOnly=yes \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
+                            ${MAC_SSH_USER}@${MAC_HOST} \
+                            "ls -lh /tmp/${IMAGE_TAR}"
+
+                        echo "Docker image transfer SUCCESS"
                     '''
                 }
 
@@ -175,7 +201,9 @@ pipeline {
                         echo "Loading Docker image into Kind cluster"
 
                         ssh -i "$SSH_KEY" \
-                            -o StrictHostKeyChecking=no \
+                            -o IdentitiesOnly=yes \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
                             ${MAC_SSH_USER}@${MAC_HOST} \
                             "kind load image-archive /tmp/${IMAGE_TAR} --name ${KIND_CLUSTER}"
 
@@ -201,7 +229,9 @@ pipeline {
                         echo "Deploying application using Helm"
 
                         ssh -i "$SSH_KEY" \
-                            -o StrictHostKeyChecking=no \
+                            -o IdentitiesOnly=yes \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
                             ${MAC_SSH_USER}@${MAC_HOST} \
                             "test -f '${MAC_HELM_CHART_PATH}/Chart.yaml' && \
                             helm upgrade --install ${HELM_RELEASE} '${MAC_HELM_CHART_PATH}' \
@@ -235,7 +265,9 @@ pipeline {
                         echo "Checking Kubernetes rollout"
 
                         ssh -i "$SSH_KEY" \
-                            -o StrictHostKeyChecking=no \
+                            -o IdentitiesOnly=yes \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
                             ${MAC_SSH_USER}@${MAC_HOST} \
                             "kubectl rollout status deployment/${K8S_DEPLOYMENT} \
                             -n ${K8S_NAMESPACE} \
