@@ -1,0 +1,178 @@
+```groovy
+pipeline {
+
+    agent {
+        label 'agent1'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        timeout(time: 20, unit: 'MINUTES')
+    }
+
+    environment {
+        DOCKER_IMAGE = 'jenkins-demo'
+        IMAGE_TAG = 'v1'
+        DOCKER_TEST_CONTAINER = "jenkins-demo-test-${BUILD_NUMBER}"
+    }
+
+    stages {
+
+        // STAGE 1: CHECKOUT GITHUB CODE
+        stage('Checkout') {
+            steps {
+                checkout scm
+
+                script {
+                    if (fileExists('pom.xml') &&
+                        fileExists('Dockerfile')) {
+
+                        env.APP_DIR = '.'
+
+                    } else if (
+                        fileExists('maven-project-1/pom.xml') &&
+                        fileExists('maven-project-1/Dockerfile')) {
+
+                        env.APP_DIR = 'maven-project-1'
+
+                    } else {
+                        error 'pom.xml or Dockerfile not found!'
+                    }
+
+                    echo "Application directory: ${env.APP_DIR}"
+                }
+            }
+        }
+
+        // STAGE 2: MAVEN BUILD AND TEST
+        stage('Maven Build and Test') {
+            steps {
+                dir("${APP_DIR}") {
+                    sh '''
+                        echo "Building Java application"
+
+                        mvn clean package
+
+                        echo "Maven build completed"
+
+                        ls -lh target/jenkins-demo-1.0.jar
+                    '''
+                }
+            }
+        }
+
+        // STAGE 3: DOCKER BUILD
+        stage('Docker Build') {
+            steps {
+                dir("${APP_DIR}") {
+                    sh '''
+                        echo "Building Docker image"
+
+                        docker build \
+                          -t ${DOCKER_IMAGE}:${IMAGE_TAG} \
+                          .
+
+                        docker tag \
+                          ${DOCKER_IMAGE}:${IMAGE_TAG} \
+                          ${DOCKER_IMAGE}:build-${BUILD_NUMBER}
+
+                        docker images
+                    '''
+                }
+            }
+        }
+
+        // STAGE 4: DOCKER CONTAINER TEST
+        stage('Docker Container Test') {
+            steps {
+                sh '''
+                    echo "Starting Docker container"
+
+                    docker run -d \
+                      --name ${DOCKER_TEST_CONTAINER} \
+                      -p 18080:8080 \
+                      ${DOCKER_IMAGE}:${IMAGE_TAG}
+
+                    echo "Waiting for application"
+
+                    for i in $(seq 1 15); do
+
+                        if curl -fsS http://localhost:18080; then
+                            echo ""
+                            echo "Application is responding"
+                            exit 0
+                        fi
+
+                        sleep 2
+                    done
+
+                    echo "Application health check failed"
+
+                    docker logs ${DOCKER_TEST_CONTAINER}
+
+                    exit 1
+                '''
+            }
+        }
+
+        // STAGE 5: SAVE DOCKER IMAGE
+        stage('Save Docker Image') {
+            steps {
+                sh '''
+                    mkdir -p artifacts
+
+                    docker save \
+                      ${DOCKER_IMAGE}:${IMAGE_TAG} \
+                      -o artifacts/jenkins-demo-v1.tar
+
+                    echo "Docker image saved successfully"
+
+                    ls -lh artifacts/
+                '''
+            }
+        }
+
+        // STAGE 6: ARCHIVE IMAGE IN JENKINS
+        stage('Archive Docker Image') {
+            steps {
+                archiveArtifacts(
+                    artifacts: 'artifacts/jenkins-demo-v1.tar',
+                    fingerprint: true
+                )
+
+                echo "Docker image archived in Jenkins"
+            }
+        }
+    }
+
+    post {
+
+        always {
+            echo 'Cleaning up test container'
+
+            sh '''
+                docker rm -f ${DOCKER_TEST_CONTAINER} 2>/dev/null || true
+            '''
+        }
+
+        success {
+            echo '''
+            ======================================
+                 JENKINS PIPELINE SUCCESS
+            ======================================
+            Maven Build       : SUCCESS
+            Docker Build      : SUCCESS
+            Container Test    : SUCCESS
+            Docker Image Save : SUCCESS
+            Image Archive     : SUCCESS
+            ======================================
+            '''
+        }
+
+        failure {
+            echo 'Jenkins pipeline failed. Check console output.'
+        }
+    }
+}
+```
