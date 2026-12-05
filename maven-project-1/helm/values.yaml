@@ -1,0 +1,11 @@
+replicaCount: 2
+
+image:
+  repository: jenkins-demo
+  tag: v1
+  pullPolicy: IfNotPresent
+
+service:
+  type: NodePort
+  port: 8088
+  nodePort: 30080
