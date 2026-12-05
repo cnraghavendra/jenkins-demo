@@ -24,6 +24,9 @@ pipeline {
         HELM_RELEASE = 'jenkins-demo'
         K8S_DEPLOYMENT = 'jenkins-demo'
         K8S_NAMESPACE = 'default'
+
+        APP_PORT = '8088'
+        SERVICE_PORT = '8080'
     }
 
     stages {
@@ -287,6 +290,69 @@ pipeline {
                 }
             }
         }
+
+        // 9. SETUP APPLICATION PORT FORWARDING
+        stage('9. Setup Application Port Forwarding') {
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'mac-ssh-key',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'MAC_SSH_USER'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+
+                        echo "Setting up Kubernetes port forwarding on Mac"
+
+                        ssh -i "$SSH_KEY" \
+                            -o IdentitiesOnly=yes \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
+                            -o ConnectTimeout=15 \
+                            ${MAC_SSH_USER}@${MAC_HOST} \
+                            "export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin; \
+                            command -v kubectl; \
+                            if lsof -nP -iTCP:${APP_PORT} -sTCP:LISTEN -t >/dev/null 2>&1; then \
+                                echo 'Port ${APP_PORT} is already occupied'; \
+                                if pgrep -f '[k]ubectl port-forward service/${HELM_RELEASE} ${APP_PORT}:${SERVICE_PORT}' >/dev/null; then \
+                                    pkill -f '[k]ubectl port-forward service/${HELM_RELEASE} ${APP_PORT}:${SERVICE_PORT}' || true; \
+                                    sleep 2; \
+                                else \
+                                    echo 'Port is occupied by another process. Not stopping it.'; \
+                                    exit 1; \
+                                fi; \
+                            fi; \
+                            nohup kubectl port-forward \
+                                --address 127.0.0.1 \
+                                service/${HELM_RELEASE} \
+                                ${APP_PORT}:${SERVICE_PORT} \
+                                -n ${K8S_NAMESPACE} \
+                                > /tmp/jenkins-demo-port-forward.log 2>&1 \
+                                < /dev/null \
+                                > /dev/null 2>&1 &"
+
+                        echo "Waiting for port forwarding to start"
+
+                        sleep 5
+
+                        echo "Testing application from Mac"
+
+                        ssh -i "$SSH_KEY" \
+                            -o IdentitiesOnly=yes \
+                            -o BatchMode=yes \
+                            -o StrictHostKeyChecking=accept-new \
+                            ${MAC_SSH_USER}@${MAC_HOST} \
+                            "curl -fsS --max-time 10 http://127.0.0.1:${APP_PORT}/"
+
+                        echo ""
+                        echo "Application port forwarding SUCCESS"
+                        echo "Application URL: http://localhost:${APP_PORT}/"
+                    '''
+                }
+            }
+        }
     }
 
     post {
@@ -311,6 +377,10 @@ pipeline {
             6. Load Image into Kind     : SUCCESS
             7. Deploy Using Helm        : SUCCESS
             8. Kubernetes Rollout       : SUCCESS
+            9. Application Port Forward : SUCCESS
+            ==========================================
+            Application URL:
+            http://localhost:8088/
             ==========================================
             '''
         }
