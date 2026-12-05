@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: jenkins-demo
+
+spec:
+  type: ClusterIP
+
+  selector:
+    app: jenkins-demo
+
+  ports:
+    - port: 8080
+      targetPort: 8080
